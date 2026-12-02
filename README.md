@@ -931,3 +931,11 @@ MIT License — see [LICENSE](LICENSE) for details.
 ---
 
 **Industrial Safety Nexus — From isolated sensor anomalies to predictive, compound-hazard intelligence.** 🏭🛡️
+
+## Live Deployments
+
+- **Frontend (Vercel):** https://industry-saftey-nexsus.vercel.app
+- **Backend (Render):** https://industrial-safety-nexus-backend.onrender.com
+- **Environment Variables (Vercel):**
+  - `VITE_API_URL=https://industrial-safety-nexus-backend.onrender.com`
+  - `VITE_WS_URL=wss://industrial-safety-nexus-backend.onrender.com/ws`
