@@ -88,3 +88,26 @@ async def resolve_alert(alert_id: str, current_user: dict = Depends(require_role
     if success:
         return {"status": "resolved"}
     return {"status": "not_found"}
+
+
+class AlertFeedbackRequest(BaseModel):
+    false_positive: bool = True
+    feedback_notes: Optional[str] = None
+
+
+@router.patch("/alerts/{alert_id}/false-positive")
+async def mark_alert_false_positive(
+    alert_id: str,
+    body: AlertFeedbackRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    for a in _alerts:
+        if str(a.get("id")) == alert_id:
+            a["false_positive"] = body.false_positive
+            a["feedback_notes"] = body.feedback_notes
+            return {
+                "status": "feedback_recorded",
+                "alert_id": alert_id,
+                "false_positive": body.false_positive,
+            }
+    return {"status": "not_found"}

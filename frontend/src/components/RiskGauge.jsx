@@ -24,7 +24,16 @@ function describeArc(cx, cy, r, startAngle, endAngle) {
 
 export default function RiskGauge() {
   const { state } = useSafety()
-  const { riskScore, riskLevel, riskColor } = state
+  const {
+    riskScore = 0,
+    riskLevel = 'SAFE',
+    riskColor = '#22c55e',
+    ttfMinutes = null,
+    limitingGas = null,
+    primaryDriver = null,
+    causalEdge = null,
+    topInteraction = null,
+  } = state || {}
   const arcRef    = useRef(null)
 
   // Arc calculation
@@ -87,6 +96,26 @@ export default function RiskGauge() {
             / 100
           </text>
         </svg>
+      </div>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center', marginTop: '0.5rem', zIndex: 1 }}>
+        <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
+          {typeof ttfMinutes === 'number' && ttfMinutes < 120
+            ? `${limitingGas || 'Gas'} threshold in ${ttfMinutes.toFixed(1)}m`
+            : ttfMinutes === 0
+              ? `${limitingGas || 'Gas'} AT THRESHOLD`
+              : 'Beyond forecast horizon'}
+        </span>
+        {primaryDriver && (
+          <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>
+            Model Attribution: {causalEdge && causalEdge !== 'unknown' ? causalEdge : primaryDriver}
+          </span>
+        )}
+        {topInteraction && (
+          <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
+            {topInteraction}
+          </span>
+        )}
       </div>
 
       <div style={{ zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', width: '100%', marginTop: '0.5rem' }}>

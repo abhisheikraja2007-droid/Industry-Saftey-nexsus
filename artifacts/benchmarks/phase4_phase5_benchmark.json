@@ -1,0 +1,29 @@
+{
+  "iterations": 1000,
+  "onnxruntime_version": "1.20.2",
+  "provider": "CPUExecutionProvider",
+  "mtad_gat": {
+    "p50_ms": 0.469,
+    "p95_ms": 0.792,
+    "p99_ms": 8.981,
+    "mean_ms": 0.7
+  },
+  "patchtst": {
+    "p50_ms": 0.562,
+    "p95_ms": 0.963,
+    "p99_ms": 10.288,
+    "mean_ms": 0.773
+  },
+  "cross_attn": {
+    "p50_ms": 0.282,
+    "p95_ms": 0.418,
+    "p99_ms": 0.992,
+    "mean_ms": 0.353
+  },
+  "combined": {
+    "p50_ms": 1.316,
+    "p95_ms": 2.463,
+    "p99_ms": 13.321,
+    "mean_ms": 1.825
+  }
+}

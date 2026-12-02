@@ -32,7 +32,7 @@ export default function Sidebar() {
         </div>
       </div>
 
-      <div className="section-title">Navigation</div>
+      <div className="section-title" style={{ paddingLeft: 'var(--spacing-3)' }}>Navigation</div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
         {NAV.map(({ to, Icon, label }) => (
@@ -56,12 +56,12 @@ export default function Sidebar() {
         ))}
       </div>
 
-      <div style={{ borderTop: '1px solid var(--border)', margin: 'var(--spacing-2)', padding: 'var(--spacing-2) 0 0' }} />
-      <div className="section-title">Global Risk Status</div>
+      <div style={{ borderTop: '1px solid var(--border)', margin: '0.5rem var(--spacing-2)', paddingTop: '0.5rem' }} />
+      <div className="section-title" style={{ marginBottom: '0.35rem', paddingLeft: 'var(--spacing-3)' }}>Global Risk Status</div>
       
       {/* Risk Overview */}
-      <div style={{ padding: '0 var(--spacing-2)', marginBottom: 'var(--spacing-3)' }}>
-        <div style={{ background: 'var(--bg-base)', borderRadius: 'var(--radius-sm)', padding: '0.75rem 1rem', border: '1px solid var(--border)' }}>
+      <div style={{ padding: '0 var(--spacing-2)', marginBottom: '0.5rem' }}>
+        <div style={{ background: 'var(--bg-base)', borderRadius: 'var(--radius-sm)', padding: '0.55rem 0.85rem', border: '1px solid var(--border)' }}>
           <div style={{ height: 6, background: 'var(--border-2)', borderRadius: 3, overflow: 'hidden', marginBottom: '0.5rem' }}>
             <div style={{
               height: '100%',
@@ -78,13 +78,13 @@ export default function Sidebar() {
         </div>
       </div>
 
-      <div className="section-title">Zone Status</div>
+      <div className="section-title" style={{ marginBottom: '0.25rem', paddingLeft: 'var(--spacing-3)' }}>Zone Status</div>
       {/* Zone list */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
         {Object.entries(state.zoneBreakdown).map(([zone, info]) => (
           <div key={zone} style={{
             display: 'flex', alignItems: 'center', gap: '0.5rem',
-            padding: '0.3rem var(--spacing-3)', fontSize: '0.8rem',
+            padding: '0.22rem var(--spacing-3)', fontSize: '0.78rem',
           }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: info.color, flexShrink: 0 }} />
             <span style={{ color: 'var(--text-secondary)', flex: 1, fontWeight: 500 }}>{zone}</span>

@@ -1,253 +1,230 @@
-"""
-LLM Engine — generates human-readable explanations and incident reports.
-Supports OpenAI GPT-4o (cloud) with rule-based fallback (no API key needed).
-"""
 from __future__ import annotations
-import os
 import logging
-from typing import Any, Dict, List, Optional
+import os
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional
+
+import httpx
+import numpy as np
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-
-# ─── PROMPT TEMPLATES ─────────────────────────────────────────
-
-INCIDENT_PROMPT = """You are an industrial safety expert AI assistant.
-
-SITUATION:
-- Facility zone: {zone}
-- Timestamp: {timestamp}
-- Global risk score: {risk_score}/100 ({risk_level})
-
-TRIGGERED SAFETY RULES:
-{rules_text}
-
-CURRENT SENSOR READINGS:
-- CH4 (methane): {gas_ch4} ppm (safe limit: 25 ppm)
-- CO (carbon monoxide): {gas_co} ppm (safe limit: 50 ppm)
-- H2S (hydrogen sulphide): {gas_h2s} ppm (safe limit: 10 ppm)
-- Equipment temperature: {equip_temp}°C
-
-ANOMALY DETECTION:
-- Anomaly detected: {anomaly_flag}
-- Anomaly confidence: {anomaly_score:.0%}
-
-ACTIVE WORK PERMITS:
-{permits_text}
-
-EQUIPMENT STATUS:
-{equipment_text}
-
-TASK:
-1. Write a concise (3–4 sentences) incident summary explaining the compound hazard.
-2. Identify the root cause chain.
-3. List 4 specific, actionable recommended actions in priority order.
-4. Estimate the incident severity and potential consequences if unaddressed.
-
-Format your response as:
-SUMMARY: <your summary>
-ROOT CAUSE: <root cause chain>
-ACTIONS:
-1. <action>
-2. <action>
-3. <action>
-4. <action>
-SEVERITY: <severity and consequences>
-"""
-
-ALERT_EXPLANATION_PROMPT = """You are an industrial safety AI. In 2 sentences, explain why this alert is dangerous and what the immediate action should be.
-
-Alert: {alert_code}
-Message: {message}
-Zone: {zone}
-Risk Score: {risk_score}/100
-
-Response format: <explanation> | IMMEDIATE ACTION: <action>"""
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+OLLAMA_CHAT_MODEL = os.getenv("OLLAMA_CHAT_MODEL", os.getenv("OLLAMA_MODEL", "qwen2.5:7b-instruct"))
 
 
-# ─── LLM ENGINE ──────────────────────────────────────────────
+class IncidentReport(BaseModel):
+    incident_summary: str = Field(min_length=10, max_length=2000)
+    root_cause_chain: List[str] = Field(min_length=1, max_length=10)
+    prioritized_actions: List[str] = Field(min_length=4, max_length=4)
+    cited_sop_sections: List[str] = Field(default_factory=list)
+    severity_estimate: Literal["WARNING", "HIGH", "CRITICAL"]
+
+
+async def retrieve_sops(
+    db: Any,
+    zone: str,
+    query_text: str,
+    k: int = 3,
+) -> Tuple[List[Dict[str, Any]], str]:
+    from scripts.ingest_sops import deterministic_hash_embedding, load_all_sops
+
+    q_vec = deterministic_hash_embedding(query_text)
+    records = load_all_sops()
+    filtered = [r for r in records if r.get("zone") in (zone, "ALL")]
+    if not filtered:
+        filtered = records
+
+    scored = []
+    for rec in filtered:
+        emb = deterministic_hash_embedding(rec["content"])
+        sim = float(np.dot(q_vec, emb))
+        scored.append(
+            {
+                "doc_title": rec["doc_title"],
+                "document_id": rec["document_id"],
+                "section_ref": rec["section_ref"],
+                "zone": rec["zone"],
+                "hazard_tag": rec["hazard_tag"],
+                "content": rec["content"],
+                "similarity": round(sim, 4),
+            }
+        )
+    scored.sort(key=lambda x: x["similarity"], reverse=True)
+    return scored[:k], "in_memory"
+
 
 class LLMEngine:
     def __init__(self):
-        self.client      = None
-        self.use_openai  = bool(OPENAI_API_KEY)
+        self.client = None
+        self.use_openai = bool(OPENAI_API_KEY)
         if self.use_openai:
             try:
                 import openai
                 self.client = openai.AsyncOpenAI(api_key=OPENAI_API_KEY)
-                logger.info("LLM Engine: OpenAI GPT-4o configured.")
             except ImportError:
-                logger.warning("openai package not installed — using fallback.")
                 self.use_openai = False
-        else:
-            logger.info("LLM Engine: No API key — using rule-based fallback.")
+
+    async def generate_structured_incident(
+        self,
+        zone: str,
+        risk_score: int,
+        risk_level: str,
+        triggered_rules: List[Any],
+        sensor_data: Dict[str, float],
+        anomaly_score: float = 0.0,
+        primary_driver: str = "unknown",
+        ttf_minutes: Optional[float] = None,
+        limiting_gas: str = "none",
+        top_interaction: str = "unknown",
+        db: Any = None,
+    ) -> Dict[str, Any]:
+        rule_codes = [getattr(r, "rule_code", str(r)) for r in triggered_rules]
+        query = f"{zone} {risk_level} {' '.join(rule_codes)} {primary_driver} {limiting_gas}"
+        sops, retrieval_provider = await retrieve_sops(db, zone, query, k=3)
+        cited_refs = [s["section_ref"] for s in sops]
+
+        prompt = (
+            f"Zone: {zone} | Risk: {risk_score}/100 ({risk_level}) | Rules: {rule_codes} | "
+            f"Driver: {primary_driver} | TTF: {ttf_minutes}m ({limiting_gas}) | Interaction: {top_interaction}\n"
+            f"SOPs: {[(s['section_ref'], s['content'][:200]) for s in sops]}"
+        )
+
+        # Tier 1: OpenAI
+        if self.use_openai and self.client is not None:
+            try:
+                resp = await self.client.beta.chat.completions.parse(
+                    model=OPENAI_MODEL,
+                    messages=[
+                        {"role": "system", "content": "You are an industrial safety AI. Return structured IncidentReport JSON."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    response_format=IncidentReport,
+                    temperature=0.0,
+                )
+                parsed = resp.choices[0].message.parsed
+                return {
+                    "generation_provider": "openai",
+                    "retrieval_provider": retrieval_provider,
+                    "model_name": OPENAI_MODEL,
+                    "retrieved_sections": sops,
+                    "report": parsed,
+                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "validation_status": "valid",
+                }
+            except Exception as exc:
+                logger.warning("OpenAI structured generation failed, falling back: %s", exc)
+
+        # Tier 2: Ollama
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                r = await client.post(
+                    f"{OLLAMA_BASE_URL}/api/chat",
+                    json={
+                        "model": OLLAMA_CHAT_MODEL,
+                        "stream": False,
+                        "format": IncidentReport.model_json_schema(),
+                        "options": {"temperature": 0.0},
+                        "messages": [
+                            {"role": "system", "content": "Return valid JSON matching the IncidentReport schema."},
+                            {"role": "user", "content": prompt},
+                        ],
+                    },
+                )
+                r.raise_for_status()
+                content = r.json()["message"]["content"]
+                parsed = IncidentReport.model_validate_json(content)
+                return {
+                    "generation_provider": "ollama",
+                    "retrieval_provider": retrieval_provider,
+                    "model_name": OLLAMA_CHAT_MODEL,
+                    "retrieved_sections": sops,
+                    "report": parsed,
+                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "validation_status": "valid",
+                }
+        except Exception as exc:
+            logger.debug("Ollama structured generation unavailable, using deterministic fallback: %s", exc)
+
+        # Tier 3: Deterministic fallback
+        sev: Literal["WARNING", "HIGH", "CRITICAL"] = (
+            "CRITICAL" if risk_level == "CRITICAL" else ("HIGH" if risk_level == "HIGH" else "WARNING")
+        )
+        actions = [
+            f"Verify {primary_driver} sensor readings in {zone} and notify control-room operator.",
+            f"Follow {cited_refs[0] if cited_refs else 'site SOP'} for immediate hazard containment.",
+            "Suspend nearby ignition sources and confirm ventilation status.",
+            "Escalate to authorized site safety officer before any re-entry or reset.",
+        ]
+        report = IncidentReport(
+            incident_summary=(
+                f"Compound {sev} hazard detected in {zone} (risk_score={risk_score}/100). "
+                f"Model-indicated driver: {primary_driver}; limiting gas: {limiting_gas} (TTF={ttf_minutes}m)."
+            ),
+            root_cause_chain=[
+                f"Model-indicated relationship: {top_interaction}",
+                f"Potential contributing condition: {primary_driver} anomaly (score={anomaly_score:.2f})",
+                f"Requires operator verification against rules: {', '.join(rule_codes) or 'none'}",
+            ],
+            prioritized_actions=actions,
+            cited_sop_sections=cited_refs,
+            severity_estimate=sev,
+        )
+        return {
+            "generation_provider": "deterministic_fallback",
+            "retrieval_provider": retrieval_provider,
+            "model_name": "deterministic-v1",
+            "retrieved_sections": sops,
+            "report": report,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "validation_status": "valid",
+        }
 
     async def generate_incident_report(
         self,
-        zone:          str,
-        risk_score:    int,
-        risk_level:    str,
+        zone: str,
+        risk_score: int,
+        risk_level: str,
         triggered_rules: List[Any],
-        sensor_data:   Dict[str, float],
-        anomaly_flag:  bool,
-        anomaly_score: float,
-        permits:       List[Dict],
-        equipment:     Dict[str, Any],
-        timestamp:     str,
+        sensor_data: Dict[str, float],
+        anomaly_flag: bool = False,
+        anomaly_score: float = 0.0,
+        permits: Optional[List[Dict]] = None,
+        equipment: Optional[Dict[str, Any]] = None,
+        timestamp: str = "",
     ) -> Dict[str, Any]:
-        """Generate a full incident report (AI or fallback)."""
-
-        rules_text = "\n".join(
-            f"- [{r.severity}] {r.rule_code}: {r.message}"
-            for r in triggered_rules
-        ) or "None triggered"
-
-        permits_text = "\n".join(
-            f"- {p.get('permit_type','unknown').upper()} in {p.get('location','?')} (issued by {p.get('issued_by','?')})"
-            for p in permits
-        ) or "No active permits"
-
-        equipment_text = "\n".join(
-            f"- {eid}: {edata.get('status','?')} | temp={edata.get('temperature','?')}°C"
-            for eid, edata in equipment.items()
-        ) or "No equipment data"
-
-        prompt = INCIDENT_PROMPT.format(
-            zone         = zone,
-            timestamp    = timestamp,
-            risk_score   = risk_score,
-            risk_level   = risk_level,
-            rules_text   = rules_text,
-            gas_ch4      = sensor_data.get("gas_ch4", 0),
-            gas_co       = sensor_data.get("gas_co",  0),
-            gas_h2s      = sensor_data.get("gas_h2s", 0),
-            equip_temp   = sensor_data.get("temp",    0),
-            anomaly_flag = "YES" if anomaly_flag else "NO",
-            anomaly_score = anomaly_score,
-            permits_text = permits_text,
-            equipment_text = equipment_text,
+        res = await self.generate_structured_incident(
+            zone=zone,
+            risk_score=risk_score,
+            risk_level=risk_level,
+            triggered_rules=triggered_rules,
+            sensor_data=sensor_data,
+            anomaly_score=anomaly_score,
         )
-
-        if self.use_openai and self.client:
-            return await self._openai_call(prompt, risk_score, zone, triggered_rules)
-        else:
-            return self._rule_based_report(
-                zone, risk_score, risk_level, triggered_rules, sensor_data
-            )
-
-    async def _openai_call(
-        self, prompt: str, risk_score: int, zone: str, triggered_rules: List[Any]
-    ) -> Dict[str, Any]:
-        try:
-            resp = await self.client.chat.completions.create(
-                model    = "gpt-4o",
-                messages = [{"role": "user", "content": prompt}],
-                max_tokens = 600,
-                temperature = 0.3,
-            )
-            text = resp.choices[0].message.content
-            return self._parse_llm_response(text, zone, risk_score, triggered_rules)
-        except Exception as e:
-            logger.error(f"OpenAI call failed: {e}")
-            return self._rule_based_report(zone, risk_score, "HIGH", triggered_rules, {})
-
-    def _parse_llm_response(
-        self, text: str, zone: str, risk_score: int, triggered_rules: List[Any]
-    ) -> Dict[str, Any]:
-        lines    = text.strip().split("\n")
-        summary  = ""
-        root     = ""
-        actions  = []
-        severity = ""
-        for line in lines:
-            if line.startswith("SUMMARY:"):
-                summary = line.replace("SUMMARY:", "").strip()
-            elif line.startswith("ROOT CAUSE:"):
-                root = line.replace("ROOT CAUSE:", "").strip()
-            elif line.strip() and line[0].isdigit() and "." in line:
-                actions.append(line.split(".", 1)[1].strip())
-            elif line.startswith("SEVERITY:"):
-                severity = line.replace("SEVERITY:", "").strip()
-
+        rep: IncidentReport = res["report"]
         return {
-            "title":               f"Compound Hazard — {zone} — Risk {risk_score}",
-            "summary":             summary or text[:500],
-            "ai_explanation":      f"ROOT CAUSE: {root}\n\nSEVERITY: {severity}",
-            "recommended_actions": actions or ["Evacuate zone", "Alert safety team", "Shut down hot-work permit"],
-            "risk_score":          risk_score,
+            "title": f"{rep.severity_estimate} Incident in {zone}",
+            "summary": rep.incident_summary,
+            "ai_explanation": " -> ".join(rep.root_cause_chain),
+            "risk_score": risk_score,
+            "severity": rep.severity_estimate,
+            "zone": zone,
+            "recommended_actions": rep.prioritized_actions,
+            "cited_sop_sections": rep.cited_sop_sections,
+            "generation_provider": res["generation_provider"],
+            "retrieval_provider": res["retrieval_provider"],
+            "generated_at": res["generated_at"],
         }
 
-    def _rule_based_report(
-        self,
-        zone:            str,
-        risk_score:      int,
-        risk_level:      str,
-        triggered_rules: List[Any],
-        sensor_data:     Dict[str, float],
-    ) -> Dict[str, Any]:
-        """Deterministic fallback report when no LLM is available."""
-        rule_codes = [r.rule_code for r in triggered_rules if r.triggered]
-        messages   = [r.message   for r in triggered_rules if r.triggered]
 
-        summary = (
-            f"A compound hazard has been detected in {zone} with a risk score of {risk_score}/100 ({risk_level}). "
-            f"The following safety rules were triggered: {', '.join(rule_codes)}. "
-            "Multiple concurrent hazard conditions require immediate coordinated response."
-        )
-        if "GAS_HOT_WORK" in rule_codes:
-            summary += " Flammable gas detected in area with active hot-work permit creates ignition risk."
-        if "GAS_FAN_OFF" in rule_codes:
-            summary += " Ventilation failure is causing gas accumulation."
-
-        actions = []
-        if "GAS_HOT_WORK" in rule_codes or "GAS_FAN_OFF" in rule_codes:
-            actions.append("Immediately revoke all hot-work permits in affected zone.")
-            actions.append("Restore exhaust ventilation or implement forced ventilation.")
-        if "PPE_ZONE" in rule_codes:
-            actions.append("Issue PPE to non-compliant workers or evacuate them from the hazard zone.")
-        if "CO_THRESHOLD" in rule_codes or "H2S_THRESHOLD" in rule_codes:
-            actions.append("Activate self-contained breathing apparatus (SCBA) protocol.")
-        actions += [
-            "Alert the safety supervisor and escalate to emergency response team.",
-            "Initiate continuous atmospheric monitoring until readings return to safe levels.",
-        ]
-
-        return {
-            "title":               f"Safety Alert — {zone} — {risk_level}",
-            "summary":             summary,
-            "ai_explanation":      "\n".join(messages),
-            "recommended_actions": actions[:6],
-            "risk_score":          risk_score,
-        }
-
-    async def explain_alert(
-        self, alert_code: str, message: str, zone: str, risk_score: int
-    ) -> str:
-        """Generate a short explanation for a single alert."""
-        if self.use_openai and self.client:
-            try:
-                prompt = ALERT_EXPLANATION_PROMPT.format(
-                    alert_code = alert_code,
-                    message    = message,
-                    zone       = zone,
-                    risk_score = risk_score,
-                )
-                resp = await self.client.chat.completions.create(
-                    model    = "gpt-4o",
-                    messages = [{"role": "user", "content": prompt}],
-                    max_tokens = 150,
-                )
-                return resp.choices[0].message.content.strip()
-            except Exception as e:
-                logger.error(f"Alert explanation failed: {e}")
-
-        return f"{message} | IMMEDIATE ACTION: Alert safety supervisor and inspect {zone}."
-
-
-# Singleton
-llm_engine = LLMEngine()
+_llm_engine: Optional[LLMEngine] = None
 
 
 def get_llm_engine() -> LLMEngine:
-    return llm_engine
+    global _llm_engine
+    if _llm_engine is None:
+        _llm_engine = LLMEngine()
+    return _llm_engine

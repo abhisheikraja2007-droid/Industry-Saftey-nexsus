@@ -1,0 +1,18 @@
+{
+  "train": {
+    "count": 8400,
+    "positive_rate": 0.0
+  },
+  "val": {
+    "count": 1800,
+    "positive_rate": 0.2917
+  },
+  "test": {
+    "count": 1800,
+    "positive_rate": 0.3467
+  },
+  "upstream_models": {
+    "mtad": "mtad_gat_v1",
+    "patchtst": "patchtst_v1"
+  }
+}

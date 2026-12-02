@@ -33,6 +33,8 @@ class CorrelationEngine:
         self._previous_risk_score = 0
         self._active_rule_codes: set = set()
         self._anomaly_scores: Dict[str, float] = {}
+        self._anomaly_details: Dict[str, Dict[str, Any]] = {}
+        self._ml_alert_cooldown: Dict[str, float] = {}
         self._vision_score: float = 0.0
         self._db = None
         self._ws_manager = None
@@ -51,6 +53,13 @@ class CorrelationEngine:
 
         # Update in-memory state
         update_sensor(zone, sensor_type, value)
+
+        # Update Redis sliding-window feature buffer
+        try:
+            from services.feature_buffer import get_feature_buffer
+            await get_feature_buffer().ingest_sensor_reading(data)
+        except Exception as e:
+            logger.warning(f"Feature buffer sensor ingest failed: {e}")
 
         # Persist to DB
         from database import save_sensor_reading_db
@@ -84,6 +93,12 @@ class CorrelationEngine:
         """Process equipment status update."""
         equipment_id = data.get("equipment_id", "")
         update_equipment(equipment_id, data)
+
+        try:
+            from services.feature_buffer import get_feature_buffer
+            await get_feature_buffer().ingest_equipment_status(data)
+        except Exception as e:
+            logger.warning(f"Feature buffer equipment ingest failed: {e}")
 
         # Persist to database
         from database import save_equipment_status_db
@@ -146,16 +161,44 @@ class CorrelationEngine:
     # ─── Core Evaluation ─────────────────────────────────────
 
     async def _run_anomaly_detection(self, zone: str) -> float:
-        """Run Isolation Forest on current zone sensors."""
+        """Run MTAD-GAT (ONNX) or fallback Isolation Forest on current zone."""
         from rule_engine.state_aggregator import _latest
-        sensors = _latest["sensors"].get(zone, {})
         detector = get_anomaly_detector()
         try:
+            if hasattr(detector, "predict_window") and detector.trained:
+                from services.feature_buffer import get_feature_buffer
+                import time
+                buf = get_feature_buffer()
+                window, meta = await buf.get_window_array(zone)
+                res = await asyncio.to_thread(detector.predict_window, window)
+                self._anomaly_scores[zone] = res["score"]
+                self._anomaly_details[zone] = {**res, "buffer_meta": meta}
+
+                if res["is_anomaly"]:
+                    cd_key = f"{zone}:{res['primary_driver']}"
+                    now = time.time()
+                    if now - self._ml_alert_cooldown.get(cd_key, 0.0) >= 60.0:
+                        self._ml_alert_cooldown[cd_key] = now
+                        ml_rule = RuleResult(
+                            rule_code=f"ML_ANOMALY_{res['primary_driver'].upper()}",
+                            triggered=True,
+                            severity="HIGH" if res["score"] >= 0.7 else "WARNING",
+                            score_delta=20,
+                            message=(
+                                f"MTAD-GAT anomaly in {zone}: driver={res['primary_driver']}, "
+                                f"edge={res['causal_edge']}, score={res['score']:.2f}"
+                            ),
+                            zone=zone,
+                        )
+                        await self._create_alert(ml_rule, max(self._current_risk_score, int(res["score"] * 100)), zone)
+                return res["score"]
+
+            sensors = _latest["sensors"].get(zone, {})
             is_anomaly, score = detector.predict(
-                gas_ch4     = sensors.get("gas_ch4", 0),
-                gas_co      = sensors.get("gas_co",  0),
-                gas_h2s     = sensors.get("gas_h2s", 0),
-                temperature = sensors.get("temp",    20),
+                gas_ch4=sensors.get("gas_ch4", 0),
+                gas_co=sensors.get("gas_co", 0),
+                gas_h2s=sensors.get("gas_h2s", 0),
+                temperature=sensors.get("temp", 20),
             )
             self._anomaly_scores[zone] = score
             return score
@@ -213,6 +256,9 @@ class CorrelationEngine:
                             "zone":           zone,
                             "triggered_rules": [r.rule_code for r in triggered],
                             "anomaly_score":  anomaly_score,
+                            "ttf_minutes":    self._anomaly_details.get(zone, {}).get("ttf_minutes"),
+                            "limiting_gas":   self._anomaly_details.get(zone, {}).get("limiting_gas"),
+                            "top_interaction": self._anomaly_details.get(zone, {}).get("top_interaction"),
                             "timestamp":      datetime.now(timezone.utc).isoformat(),
                         },
                         "ts": datetime.now(timezone.utc).isoformat(),
@@ -223,11 +269,26 @@ class CorrelationEngine:
                     if rule.rule_code in new_rules_fired:
                         await self._create_alert(rule, new_score, zone)
 
-                # Auto-generate incident report if CRITICAL
-                if new_score >= 81 and self._previous_risk_score < 81:
-                    asyncio.create_task(
-                        self._generate_incident_report(zone, new_score, level, triggered)
-                    )
+                # Auto-generate incident report asynchronously via Celery if HIGH or CRITICAL
+                if level in {"HIGH", "CRITICAL"} and self._previous_risk_score < 50:
+                    try:
+                        from celery_tasks import generate_report_task
+                        generate_report_task.delay(
+                            zone=zone,
+                            risk_score=new_score,
+                            risk_level=level,
+                            rules=[
+                                {
+                                    "rule_code": r.rule_code,
+                                    "severity": r.severity,
+                                    "score_delta": r.score_delta,
+                                    "message": r.message,
+                                }
+                                for r in triggered
+                            ],
+                        )
+                    except Exception as exc:
+                        logger.warning(f"Celery enqueue failed (alert preserved): {exc}")
 
         except Exception as e:
             logger.error(f"Correlation evaluation error: {e}", exc_info=True)

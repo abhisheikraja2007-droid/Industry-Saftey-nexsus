@@ -1,0 +1,65 @@
+{
+  "feature_version": "1.0.0",
+  "seq_len": 30,
+  "num_features": 10,
+  "tick_seconds": 30,
+  "ttf_horizon_minutes": 15,
+  "feature_names": [
+    "gas_ch4",
+    "gas_co",
+    "gas_h2s",
+    "temperature",
+    "fan_rpm",
+    "vibration",
+    "d_ch4",
+    "d_co",
+    "hour_sin",
+    "weekday_cos"
+  ],
+  "feature_units": {
+    "gas_ch4": "% LEL",
+    "gas_co": "ppm",
+    "gas_h2s": "ppm",
+    "temperature": "C",
+    "fan_rpm": "RPM",
+    "vibration": "mm/s RMS",
+    "d_ch4": "% LEL / tick",
+    "d_co": "ppm / tick",
+    "hour_sin": "dimensionless",
+    "weekday_cos": "dimensionless"
+  },
+  "ai4i_stats": {
+    "source": "ai4i2020.csv",
+    "rows": 10000,
+    "temp_mean_c": 36.85556000000002,
+    "temp_std_c": 1.483660030600002,
+    "rpm_mean": 1538.7761,
+    "rpm_std": 179.27513148451462
+  },
+  "splits": {
+    "train": 8400,
+    "val": 1800,
+    "test": 1800
+  },
+  "category_mappings": {
+    "permit_type": {
+      "general": 0,
+      "hot_work": 1,
+      "confined_space": 2,
+      "electrical": 3
+    },
+    "equipment_status": {
+      "normal": 0,
+      "maintenance": 1,
+      "degraded": 2,
+      "shutdown": 3
+    },
+    "fault_type": {
+      "normal": 0,
+      "exhaust_fan_stall": 1,
+      "bearing_degradation": 2,
+      "h2s_leak": 3,
+      "sensor_noise_anomaly": 4
+    }
+  }
+}

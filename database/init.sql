@@ -3,6 +3,7 @@
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+CREATE EXTENSION IF NOT EXISTS "vector";
 
 -- ─── SENSORS ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS sensors (
@@ -69,6 +70,8 @@ CREATE TABLE IF NOT EXISTS alerts (
     acknowledged_at TIMESTAMPTZ,
     resolved        BOOLEAN NOT NULL DEFAULT FALSE,
     resolved_at     TIMESTAMPTZ,
+    false_positive  BOOLEAN NOT NULL DEFAULT FALSE,
+    feedback_notes  TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_alerts_severity       ON alerts(severity);
@@ -118,6 +121,23 @@ CREATE TABLE IF NOT EXISTS ppe_detections (
     timestamp       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_ppe_camera_id         ON ppe_detections(camera_id);
+
+-- ─── SOP DOCUMENTS (pgvector RAG) ───────────────────────────
+CREATE TABLE IF NOT EXISTS sop_documents (
+    id          SERIAL PRIMARY KEY,
+    doc_title   VARCHAR(255) NOT NULL,
+    section_ref VARCHAR(128),
+    zone        VARCHAR(64),
+    hazard_tag  VARCHAR(64),
+    content     TEXT NOT NULL,
+    embedding   vector(768),
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_sop_documents_embedding
+    ON sop_documents USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64)
+    WHERE embedding IS NOT NULL;
 CREATE INDEX idx_ppe_timestamp         ON ppe_detections(timestamp DESC);
 
 -- ─── SYSTEM STATE SNAPSHOTS ──────────────────────────────────

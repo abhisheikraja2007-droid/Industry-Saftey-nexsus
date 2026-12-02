@@ -99,7 +99,7 @@ export default function Alerts() {
                   </td>
                   <td style={{ padding: '0.75rem 0.5rem', color: 'var(--text-primary)' }}>{a.message}</td>
                   <td style={{ padding: '0.75rem 0.5rem', fontWeight: 700 }}>{a.risk_score}</td>
-                  <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right' }}>
+                  <td style={{ padding: '0.75rem 0.5rem', textAlign: 'right', display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
                     {a.acknowledged ? (
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                         ✓ Acked by {a.acknowledged_by || 'Operator'}
@@ -111,6 +111,24 @@ export default function Alerts() {
                         onClick={() => acknowledgeAlert(a.id)}
                       >
                         Acknowledge
+                      </button>
+                    )}
+                    {a.false_positive ? (
+                      <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>False Positive</span>
+                    ) : (
+                      <button
+                        className="btn"
+                        style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', border: '1px solid var(--border)' }}
+                        onClick={async () => {
+                          await fetch(`/api/alerts/${a.id}/false-positive`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ false_positive: true }),
+                          });
+                          a.false_positive = true;
+                        }}
+                      >
+                        False Positive
                       </button>
                     )}
                   </td>

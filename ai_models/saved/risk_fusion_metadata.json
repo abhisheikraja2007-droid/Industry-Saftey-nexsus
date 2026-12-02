@@ -1,0 +1,19 @@
+{
+  "model_version": "cross_attn_risk_v1",
+  "trained_at": "2026-12-02T16:02:56.264405+00:00",
+  "device": "cuda",
+  "train_seconds": 6.94,
+  "best_val_loss": 8.423335384577513e-05,
+  "metrics": {
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "brier_score": 7.522477751820134e-09,
+    "pre_cal_ece": 8.424398280718984e-05,
+    "post_cal_ece": 8.271361184597481e-05,
+    "temperature": 0.9980514645576477
+  },
+  "onnx_max_diff": 3.426248440518975e-08
+}

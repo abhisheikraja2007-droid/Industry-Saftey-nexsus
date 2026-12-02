@@ -67,9 +67,15 @@ export default function IncidentReports() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <h2 style={{ fontSize: '1.4rem', lineHeight: 1.3 }}>{selectedReport.title}</h2>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <span className="badge badge-critical">Critical Severity</span>
-                  <span className="badge badge-info"><Cpu size={12} /> AI Analysis</span>
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span className="badge badge-critical">{selectedReport.severity || 'Critical'} Severity</span>
+                  <span className="badge badge-info"><Cpu size={12} /> {selectedReport.generation_provider || 'AI Analysis'}</span>
+                  {selectedReport.retrieval_provider && (
+                    <span className="badge badge-info">{selectedReport.retrieval_provider}</span>
+                  )}
+                  {(selectedReport.cited_sop_sections || []).map((sec) => (
+                    <span key={sec} className="badge badge-warning">{sec}</span>
+                  ))}
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>ID: {selectedReport.id.slice(0,8)}</span>
                 </div>
               </div>

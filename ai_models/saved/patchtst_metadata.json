@@ -1,0 +1,25 @@
+{
+  "model_version": "patchtst_v1",
+  "trained_at": "2026-12-02T16:01:14.699832+00:00",
+  "device": "cuda",
+  "epochs": 25,
+  "train_seconds": 47.64,
+  "best_val_pinball": 0.36337167024612427,
+  "val_metrics": {
+    "p10_coverage": 0.11444444444444445,
+    "p50_coverage": 0.46154320987654324,
+    "p90_coverage": 0.8141358024691357,
+    "crossing_rate": 0.0,
+    "mae_p50": 1.1576646566390991,
+    "rmse_p50": 2.8804523944854736
+  },
+  "test_metrics": {
+    "p10_coverage": 0.1154320987654321,
+    "p50_coverage": 0.45444444444444443,
+    "p90_coverage": 0.8049382716049382,
+    "crossing_rate": 0.0,
+    "mae_p50": 1.34426748752594,
+    "rmse_p50": 3.224453926086426
+  },
+  "onnx_max_diff": 6.854534149169922e-07
+}
