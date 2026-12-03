@@ -30,23 +30,23 @@ jobs:
 
       - name: Install dependencies
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           pip install -r requirements.txt
           pip install ruff mypy
 
       - name: Run Ruff (linting)
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           ruff check . --output-format=github
 
       - name: Run MyPy (type checking)
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           mypy . --ignore-missing-imports --no-error-summary
 
       - name: Run Ruff on frontend
         run: |
-          cd industrial-safety-nexus-main/frontend
+          cd frontend
           npm ci
           npx eslint src --ext .js,.jsx --format=github || true
 
@@ -87,7 +87,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           pip install -r requirements.txt
           pip install pytest pytest-asyncio pytest-cov httpx
 
@@ -99,30 +99,30 @@ jobs:
 
       - name: Run database migrations
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           alembic upgrade head
 
       - name: Start backend server
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           uvicorn main:app --host 0.0.0.0 --port 8000 &
           sleep 15
           curl -f http://localhost:8000/health || exit 1
 
       - name: Run E2E tests
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           python -m pytest tests/test_e2e_workflow.py -v --tb=short
 
       - name: Run unit tests
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           python -m pytest tests/ -v --tb=short --cov=. --cov-report=xml
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         with:
-          files: ./industrial-safety-nexus-main/backend/coverage.xml
+          files: ./backend/coverage.xml
           fail_ci_if_error: false
 
   # ─── Build Docker Images ──────────────────────────────────────
@@ -162,8 +162,8 @@ jobs:
       - name: Build and push Backend
         uses: docker/build-push-action@v5
         with:
-          context: ./industrial-safety-nexus-main
-          file: ./industrial-safety-nexus-main/Dockerfile.backend
+          context: .
+          file: ./Dockerfile.backend
           push: true
           tags: ${{ steps.meta-backend.outputs.tags }}
           labels: ${{ steps.meta-backend.outputs.labels }}
@@ -183,8 +183,8 @@ jobs:
       - name: Build and push Frontend
         uses: docker/build-push-action@v5
         with:
-          context: ./industrial-safety-nexus-main/frontend
-          file: ./industrial-safety-nexus-main/frontend/Dockerfile
+          context: ./frontend
+          file: ./frontend/Dockerfile
           push: true
           tags: ${{ steps.meta-frontend.outputs.tags }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
@@ -204,8 +204,8 @@ jobs:
       - name: Build and push Simulator
         uses: docker/build-push-action@v5
         with:
-          context: ./industrial-safety-nexus-main
-          file: ./industrial-safety-nexus-main/simulator/Dockerfile
+          context: .
+          file: ./simulator/Dockerfile
           push: true
           tags: ${{ steps.meta-simulator.outputs.tags }}
           labels: ${{ steps.meta-simulator.outputs.labels }}
@@ -229,27 +229,25 @@ jobs:
 
       - name: Install ML dependencies
         run: |
-          cd industrial-safety-nexus-main
           pip install -r backend/requirements.txt
           pip install skl2onnx onnx onnxruntime
 
       - name: Run ONNX export
         run: |
-          cd industrial-safety-nexus-main
           python scripts/export_onnx.py
 
       - name: Upload ONNX model artifact
         uses: actions/upload-artifact@v4
         with:
           name: anomaly-detector-onnx
-          path: industrial-safety-nexus-main/ai_models/saved/anomaly_detector.onnx
+          path: ai_models/saved/anomaly_detector.onnx
           retention-days: 30
 
       - name: Upload export results
         uses: actions/upload-artifact@v4
         with:
           name: onnx-export-results
-          path: industrial-safety-nexus-main/onnx_export_results.json
+          path: onnx_export_results.json
           retention-days: 30
 
   # ─── Performance Benchmarks ───────────────────────────────────
@@ -269,33 +267,30 @@ jobs:
 
       - name: Install dependencies
         run: |
-          cd industrial-safety-nexus-main
           pip install -r backend/requirements.txt
           pip install httpx
 
       - name: Start services for benchmarking
         run: |
-          cd industrial-safety-nexus-main
           docker-compose up -d postgres redis mosquitto
           sleep 10
 
       - name: Start backend
         run: |
-          cd industrial-safety-nexus-main/backend
+          cd backend
           uvicorn main:app --host 0.0.0.0 --port 8000 &
           sleep 20
           curl -f http://localhost:8000/health || exit 1
 
       - name: Run benchmarks
         run: |
-          cd industrial-safety-nexus-main
           python scripts/benchmark.py
 
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-results
-          path: industrial-safety-nexus-main/benchmark_results.json
+          path: benchmark_results.json
           retention-days: 30
 
       - name: Comment benchmark results on PR
@@ -304,7 +299,7 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const results = JSON.parse(fs.readFileSync('industrial-safety-nexus-main/benchmark_results.json', 'utf8'));
+            const results = JSON.parse(fs.readFileSync('benchmark_results.json', 'utf8'));
             let comment = '## 📊 Performance Benchmark Results\n\n';
             comment += '| Component | Operation | Mean Latency | P95 Latency | Throughput |\n';
             comment += '|-----------|-----------|--------------|-------------|------------|\n';
@@ -342,14 +337,14 @@ jobs:
       - name: Run pip-audit on Python dependencies
         run: |
           pip install pip-audit
-          cd industrial-safety-nexus-main/backend
+          cd backend
           pip-audit -r requirements.txt --format=json --output=pip-audit.json || true
 
       - name: Upload pip-audit results
         uses: actions/upload-artifact@v4
         with:
           name: pip-audit-results
-          path: industrial-safety-nexus-main/backend/pip-audit.json
+          path: backend/pip-audit.json
           retention-days: 30
 
   # ─── Deploy to Staging (manual approval) ──────────────────────
