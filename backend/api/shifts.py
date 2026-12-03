@@ -1,25 +1,24 @@
 """Shifts API routes"""
-from datetime import datetime
-from typing import List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel
-from rule_engine.state_aggregator import update_shift, _latest
+from rule_engine.state_aggregator import _latest, update_shift
 
 router = APIRouter(prefix="/api", tags=["shifts"])
 
-_shifts: List[dict] = []
+_shifts: list[dict] = []
 
 
 class ShiftIn(BaseModel):
     shift_type:   str
     supervisor:   str
     worker_count: int
-    zones_active: List[str] = []
+    zones_active: list[str] = []
     start_time:   str
-    notes:        Optional[str] = None
+    notes:        str | None = None
 
 
 from database import save_shift_log_db
+
 
 @router.post("/shifts")
 async def log_shift(data: ShiftIn):

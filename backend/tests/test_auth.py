@@ -3,18 +3,25 @@ Unit Tests for JWT Authentication utilities.
 Tests password hashing, JWT generation/decoding, token rotation, and lockout.
 """
 
-import pytest
 import os
 from datetime import timedelta
+
+import pytest
 
 # Set test JWT secret before importing auth module
 os.environ["JWT_SECRET"] = "test-secret-key-for-unit-tests"
 
-from utils.auth import (
-    hash_password, verify_password, create_access_token, create_refresh_token,
-    decode_token, get_jwt_secrets, get_active_secret
-)
 from fastapi import HTTPException
+
+from utils.auth import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    get_active_secret,
+    get_jwt_secrets,
+    hash_password,
+    verify_password,
+)
 
 
 class TestPasswordHashing:

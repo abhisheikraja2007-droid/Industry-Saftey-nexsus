@@ -3,9 +3,10 @@ Celery application for background task processing.
 Tasks: LLM incident report generation, alert notifications, data archival.
 """
 from __future__ import annotations
+
+import logging
 import os
 import sys
-import logging
 
 # Ensure project packages are importable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

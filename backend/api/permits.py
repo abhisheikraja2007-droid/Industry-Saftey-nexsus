@@ -1,16 +1,21 @@
 """Work Permit API routes"""
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import UTC, datetime
+
 from fastapi import APIRouter
 from pydantic import BaseModel
+from rule_engine.state_aggregator import update_permits
+
+from database import (
+    load_all_permits_db,
+    save_work_permit_db,
+    update_work_permit_status_db,
+)
 from services.correlation_engine import get_correlation_engine
-from rule_engine.state_aggregator import _latest, update_permits
-from database import save_work_permit_db, update_work_permit_status_db, load_all_permits_db
 
 router = APIRouter(prefix="/api", tags=["permits"])
 
 # In-memory permit store (DB-backed in production)
-_permits: List[dict] = []
+_permits: list[dict] = []
 
 
 async def load_permits_from_db():
@@ -29,13 +34,15 @@ class PermitIn(BaseModel):
     location:     str
     zone:         str
     issued_by:    str
-    worker_names: List[str] = []
+    worker_names: list[str] = []
     expires_at:   str
-    notes:        Optional[str] = None
+    notes:        str | None = None
 
 
-from utils.auth import require_role, get_current_user
 from fastapi import Depends
+
+from utils.auth import require_role
+
 
 @router.post("/permits")
 async def create_permit(data: PermitIn, current_user: dict = Depends(require_role(["admin", "supervisor"]))):
@@ -44,7 +51,7 @@ async def create_permit(data: PermitIn, current_user: dict = Depends(require_rol
         **data.dict(),
         "permit_id": f"WP-{uuid.uuid4().hex[:8].upper()}",
         "status":    "active",
-        "issued_at": datetime.now(timezone.utc).isoformat(),
+        "issued_at": datetime.now(UTC).isoformat(),
     }
     _permits.append(permit)
     update_permits(_permits)
@@ -71,7 +78,7 @@ async def update_permit(permit_id: str, status: str, current_user: dict = Depend
         if p.get("permit_id") == permit_id:
             p["status"] = status
             if status == "cancelled":
-                p["cancelled_at"] = datetime.now(timezone.utc).isoformat()
+                p["cancelled_at"] = datetime.now(UTC).isoformat()
                 cancelled_at = p["cancelled_at"]
             break
     try:

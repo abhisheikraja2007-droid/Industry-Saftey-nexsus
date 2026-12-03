@@ -1,0 +1,16 @@
+[lint]
+ignore = [
+    "B008",    # FastAPI Depends() in argument defaults
+    "BLE001",  # Blind except Exception
+    "S110",    # try-except-pass
+    "PLW0602", # global without assignment
+    "G201",    # logging.error(..., exc_info=True)
+    "RUF059",  # unused unpacked variable
+    "B017",    # pytest.raises(Exception)
+    "C408",    # dict() call
+    "F841",    # unused local variable
+    "SIM118",  # key in dict.keys()
+    "FURB162", # timezone replacement
+    "PLW1508", # os.getenv default type
+    "PLW1510", # subprocess.run without check
+]

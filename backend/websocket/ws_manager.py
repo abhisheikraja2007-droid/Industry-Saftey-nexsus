@@ -3,10 +3,11 @@ WebSocket connection manager.
 Maintains a pool of active connections and broadcasts real-time updates.
 """
 from __future__ import annotations
+
 import json
 import logging
-from datetime import datetime
-from typing import Any, Dict, List, Set
+from typing import Any
+
 from fastapi import WebSocket
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class ConnectionManager:
     def __init__(self):
-        self.active: Set[WebSocket] = set()
+        self.active: set[WebSocket] = set()
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
@@ -25,7 +26,7 @@ class ConnectionManager:
         self.active.discard(ws)
         logger.info(f"WS client disconnected. Total: {len(self.active)}")
 
-    async def broadcast(self, message: Dict[str, Any]) -> None:
+    async def broadcast(self, message: dict[str, Any]) -> None:
         """Broadcast a message to all active connections."""
         if not self.active:
             return
@@ -40,7 +41,7 @@ class ConnectionManager:
         for ws in dead:
             self.active.discard(ws)
 
-    async def send_personal(self, ws: WebSocket, message: Dict[str, Any]) -> None:
+    async def send_personal(self, ws: WebSocket, message: dict[str, Any]) -> None:
         """Send a message to a specific client."""
         try:
             await ws.send_text(json.dumps(message, default=str))

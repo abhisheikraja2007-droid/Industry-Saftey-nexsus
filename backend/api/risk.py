@@ -1,8 +1,10 @@
 """Risk Score and Dashboard API"""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from fastapi import APIRouter
-from services.correlation_engine import get_correlation_engine
 from rule_engine.state_aggregator import _latest
+
+from services.correlation_engine import get_correlation_engine
 
 router = APIRouter(prefix="/api", tags=["risk"])
 
@@ -20,7 +22,7 @@ async def get_risk_score():
         "risk_level":  level,
         "color":       color,
         "zone_breakdown": breakdown,
-        "timestamp":   datetime.now(timezone.utc).isoformat(),
+        "timestamp":   datetime.now(UTC).isoformat(),
     }
 
 
@@ -53,5 +55,5 @@ async def get_dashboard():
         "zone_risks":        breakdown,
         "current_shift":     _latest.get("shift"),
         "triggered_rules":   list(engine._active_rule_codes),
-        "last_updated":      datetime.now(timezone.utc).isoformat(),
+        "last_updated":      datetime.now(UTC).isoformat(),
     }

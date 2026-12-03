@@ -1,7 +1,8 @@
 """
 Unit tests for the rule engine.
 """
-from rule_engine.rules import SystemState, evaluate_rules, get_triggered_rules
+from rule_engine.rules import SystemState, get_triggered_rules
+
 
 def test_gas_hot_work_rule():
     # Normal state

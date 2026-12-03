@@ -5,9 +5,10 @@ import asyncio
 import os
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from alembic import context
 
 # ----- Alembic Config -----
 config = context.config
@@ -17,8 +18,8 @@ if config.config_file_name is not None:
 
 # ----- Import metadata from all models -----
 # This ensures all models are registered so Alembic can autogenerate migrations.
-from models.db_models import Base  # noqa: F401 — imports all business models
-from models.user import UserModel, TokenBlacklist  # noqa: F401 — imports auth models
+from models.db_models import Base
+from models.user import TokenBlacklist, UserModel  # noqa: F401 — imports auth models
 
 target_metadata = Base.metadata
 

@@ -1,17 +1,21 @@
 from __future__ import annotations
+
 import json
 import logging
 import math
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 import numpy as np
 import redis.asyncio as aioredis
-
-from ai_models.feature_config import FEATURE_BOUNDS, FEATURE_NAMES, NUM_FEATURES, SEQ_LEN
+from ai_models.feature_config import (
+    FEATURE_BOUNDS,
+    NUM_FEATURES,
+    SEQ_LEN,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,25 +34,25 @@ return redis.call('LLEN', KEYS[1])
 
 @dataclass
 class ZoneSnapshotState:
-    sensors: Dict[str, float] = field(default_factory=dict)
-    sensor_ts: Dict[str, float] = field(default_factory=dict)
-    equipment: Dict[str, float] = field(default_factory=dict)
-    equipment_ts: Dict[str, float] = field(default_factory=dict)
-    prev_ch4: Optional[float] = None
-    prev_co: Optional[float] = None
+    sensors: dict[str, float] = field(default_factory=dict)
+    sensor_ts: dict[str, float] = field(default_factory=dict)
+    equipment: dict[str, float] = field(default_factory=dict)
+    equipment_ts: dict[str, float] = field(default_factory=dict)
+    prev_ch4: float | None = None
+    prev_co: float | None = None
     last_push_ts: float = 0.0
-    last_payload_hash: Optional[str] = None
+    last_payload_hash: str | None = None
 
 
 class ZoneFeatureBuffer:
-    def __init__(self, redis_url: Optional[str] = None, max_len: int = SEQ_LEN):
+    def __init__(self, redis_url: str | None = None, max_len: int = SEQ_LEN):
         self.redis_url = redis_url or REDIS_URL
         self.max_len = max_len
-        self._redis: Optional[aioredis.Redis] = None
-        self._zone_state: Dict[str, ZoneSnapshotState] = {}
-        self._local_fallback: Dict[str, List[List[float]]] = {}
+        self._redis: aioredis.Redis | None = None
+        self._zone_state: dict[str, ZoneSnapshotState] = {}
+        self._local_fallback: dict[str, list[list[float]]] = {}
 
-    async def _get_redis(self) -> Optional[aioredis.Redis]:
+    async def _get_redis(self) -> aioredis.Redis | None:
         if self._redis is None:
             try:
                 self._redis = aioredis.from_url(
@@ -79,7 +83,7 @@ class ZoneFeatureBuffer:
         return time.time()
 
     @staticmethod
-    def _validate_value(name: str, value: float) -> Optional[float]:
+    def _validate_value(name: str, value: float) -> float | None:
         if not math.isfinite(value):
             return None
         lo, hi = FEATURE_BOUNDS.get(name, (-1e9, 1e9))
@@ -87,7 +91,7 @@ class ZoneFeatureBuffer:
             return None
         return float(value)
 
-    async def ingest_sensor_reading(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def ingest_sensor_reading(self, payload: dict[str, Any]) -> dict[str, Any]:
         zone = str(payload.get("zone", "unknown"))
         sensor_type = str(payload.get("sensor_type", ""))
         if sensor_type == "temp":
@@ -114,7 +118,7 @@ class ZoneFeatureBuffer:
             await self.push_snapshot(zone, snapshot)
         return {"status": "ok", "zone": zone, "meta": meta}
 
-    async def ingest_equipment_status(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def ingest_equipment_status(self, payload: dict[str, Any]) -> dict[str, Any]:
         zone = str(payload.get("zone", "unknown"))
         ts = self._parse_ts(payload.get("timestamp"))
         state = self._zone_state.setdefault(zone, ZoneSnapshotState())
@@ -130,12 +134,12 @@ class ZoneFeatureBuffer:
                     continue
         return {"status": "ok", "zone": zone}
 
-    def build_snapshot(self, zone: str, ts: Optional[float] = None) -> Tuple[Optional[List[float]], Dict[str, Any]]:
+    def build_snapshot(self, zone: str, ts: float | None = None) -> tuple[list[float] | None, dict[str, Any]]:
         now_ts = ts or time.time()
         state = self._zone_state.setdefault(zone, ZoneSnapshotState())
 
-        missing: List[str] = []
-        stale: List[str] = []
+        missing: list[str] = []
+        stale: list[str] = []
 
         def _get(name: str, default: float) -> float:
             if name in state.sensors:
@@ -163,7 +167,7 @@ class ZoneFeatureBuffer:
         state.prev_ch4 = ch4
         state.prev_co = co
 
-        dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+        dt = datetime.fromtimestamp(now_ts, tz=UTC)
         hour_sin = math.sin(2.0 * math.pi * (dt.hour + dt.minute / 60.0) / 24.0)
         weekday_cos = math.cos(2.0 * math.pi * dt.weekday() / 7.0)
 
@@ -187,7 +191,7 @@ class ZoneFeatureBuffer:
         }
         return vec, meta
 
-    async def push_snapshot(self, zone: str, snapshot: List[float]) -> int:
+    async def push_snapshot(self, zone: str, snapshot: list[float]) -> int:
         payload = json.dumps(snapshot)
         r = await self._get_redis()
         if r is not None:
@@ -210,8 +214,8 @@ class ZoneFeatureBuffer:
             del buf[:-self.max_len]
         return len(buf)
 
-    async def get_window(self, zone: str) -> Tuple[List[List[float]], Dict[str, Any]]:
-        rows: List[List[float]] = []
+    async def get_window(self, zone: str) -> tuple[list[list[float]], dict[str, Any]]:
+        rows: list[list[float]] = []
         r = await self._get_redis()
         if r is not None:
             try:
@@ -234,7 +238,7 @@ class ZoneFeatureBuffer:
 
         return rows, {"actual_length": actual_len, "padded": padded, "ready": actual_len >= self.max_len}
 
-    async def get_window_array(self, zone: str) -> Tuple[np.ndarray, Dict[str, Any]]:
+    async def get_window_array(self, zone: str) -> tuple[np.ndarray, dict[str, Any]]:
         rows, meta = await self.get_window(zone)
         arr = np.asarray(rows, dtype=np.float32)
         if arr.shape != (self.max_len, NUM_FEATURES):
@@ -264,7 +268,7 @@ class ZoneFeatureBuffer:
                 pass
 
 
-_feature_buffer: Optional[ZoneFeatureBuffer] = None
+_feature_buffer: ZoneFeatureBuffer | None = None
 
 
 def get_feature_buffer() -> ZoneFeatureBuffer:

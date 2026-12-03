@@ -2,7 +2,9 @@
 Celery tasks for async processing.
 """
 from __future__ import annotations
+
 import logging
+
 from celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -13,6 +15,7 @@ def generate_report_task(self, zone: str, risk_score: int, risk_level: str, rule
     """Background task to generate LLM incident report."""
     try:
         import asyncio
+
         from ai_models.llm_engine import get_llm_engine
         from rule_engine.rules import RuleResult
 

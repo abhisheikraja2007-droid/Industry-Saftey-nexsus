@@ -1,11 +1,12 @@
 """
 Helper utility functions for the backend.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 
 def utc_now() -> datetime:
     """Return timezone-aware current UTC time."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 def clamp(val: float, min_val: float, max_val: float) -> float:
     """Clamp value between min_val and max_val."""

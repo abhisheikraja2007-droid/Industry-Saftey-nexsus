@@ -2,13 +2,14 @@
 FastAPI — Sensor routes
 """
 from __future__ import annotations
-from datetime import datetime, timezone
-from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
+
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, model_validator
+from rule_engine.state_aggregator import _latest
 
 from services.correlation_engine import get_correlation_engine
-from rule_engine.state_aggregator import _latest
 
 router = APIRouter(prefix="/api", tags=["sensors"])
 
@@ -22,7 +23,7 @@ class SensorIn(BaseModel):
     unit:        str = "ppm"
 
     @model_validator(mode="after")
-    def validate_ranges(self) -> "SensorIn":
+    def validate_ranges(self) -> SensorIn:
         # Reject empty or whitespace-only sensor_id
         if not self.sensor_id or not self.sensor_id.strip():
             raise ValueError("sensor_id cannot be empty or whitespace")
@@ -60,7 +61,7 @@ async def ingest_sensor(data: SensorIn):
 @router.get("/sensors")
 async def get_latest_sensors():
     """Return latest reading per zone per sensor type."""
-    return {"sensors": _latest["sensors"], "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {"sensors": _latest["sensors"], "timestamp": datetime.now(UTC).isoformat()}
 
 
 @router.get("/sensors/heatmap")
@@ -68,21 +69,23 @@ async def get_heatmap():
     """Zone-level risk scores for the heatmap."""
     engine    = get_correlation_engine()
     breakdown = engine.get_zone_breakdown()
-    return {"zones": breakdown, "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {"zones": breakdown, "timestamp": datetime.now(UTC).isoformat()}
 
 
 @router.get("/sensors/history")
 async def get_sensor_history(
-    zone:        Optional[str] = Query(None),
-    sensor_type: Optional[str] = Query(None),
+    zone:        str | None = Query(None),
+    sensor_type: str | None = Query(None),
     hours:       int = Query(24, ge=1, le=168),
 ):
+    from datetime import datetime, timedelta
+
     from sqlalchemy import select
+
     from database import AsyncSessionLocal
     from models.db_models import SensorReading
-    from datetime import datetime, timedelta, timezone
 
-    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    since = datetime.now(UTC) - timedelta(hours=hours)
     async with AsyncSessionLocal() as session:
         query = select(SensorReading).where(SensorReading.timestamp >= since)
         if zone:

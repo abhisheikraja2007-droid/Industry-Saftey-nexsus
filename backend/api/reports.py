@@ -1,19 +1,19 @@
 """Incident Reports API"""
-from datetime import datetime
-from typing import List, Optional
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api", tags=["reports"])
 
 # In-memory report store
-_reports: List[dict] = []
+_reports: list[dict] = []
 
 
 async def add_report(report: dict) -> dict:
+
     from database import save_report_db
-    from datetime import datetime, timezone
-    report.setdefault("created_at", datetime.now(timezone.utc).isoformat())
+    report.setdefault("created_at", datetime.now(UTC).isoformat())
     db_id = await save_report_db(report)
     report["id"] = db_id
     _reports.insert(0, report)
@@ -56,10 +56,11 @@ class ReportRequest(BaseModel):
 @router.post("/incident-report/generate")
 async def generate_report(req: ReportRequest, background_tasks: BackgroundTasks):
     """Manually trigger AI incident report generation."""
-    from services.correlation_engine import get_correlation_engine
-    from rule_engine.state_aggregator import build_state
-    from rule_engine.rules import get_triggered_rules
     from ai_models.risk_scorer import score_to_level
+    from rule_engine.rules import get_triggered_rules
+    from rule_engine.state_aggregator import build_state
+
+    from services.correlation_engine import get_correlation_engine
 
     state    = build_state(req.zone)
     triggered = get_triggered_rules(state)

@@ -2,6 +2,7 @@
 FastAPI main application entry point.
 """
 from __future__ import annotations
+
 import asyncio
 import logging
 import os
@@ -11,10 +12,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
-from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
+from slowapi.util import get_remote_address
 
 # Ensure project root is importable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,10 +68,11 @@ async def lifespan(app: FastAPI):
 
     # Seed default users
     try:
+        from sqlalchemy import select
+
+        from database import AsyncSessionLocal
         from models.user import User
         from utils.auth import hash_password
-        from sqlalchemy import select
-        from database import AsyncSessionLocal
         async with AsyncSessionLocal() as session:
             res = await session.execute(select(User).limit(1))
             if not res.first():
@@ -91,15 +99,15 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Failed to seed users: {e}")
 
     # 1. Wire up dependencies
-    from websocket.ws_manager import ws_manager
     from services.correlation_engine import correlation_engine
+    from websocket.ws_manager import ws_manager
     correlation_engine.set_dependencies(None, ws_manager)
 
     # Load alerts, reports, and permits from DB
     try:
         from api.alerts import load_alerts_from_db
-        from api.reports import load_reports_from_db
         from api.permits import load_permits_from_db
+        from api.reports import load_reports_from_db
         await load_alerts_from_db()
         await load_reports_from_db()
         await load_permits_from_db()
@@ -110,9 +118,10 @@ async def lifespan(app: FastAPI):
     # 2. Train / load anomaly model & seed database history if empty
     try:
         from ai_models.anomaly_detector import anomaly_detector
+        from sqlalchemy import func, select
+
         from database import AsyncSessionLocal
         from models.db_models import SensorReading
-        from sqlalchemy import select, func
 
         model_loaded = anomaly_detector.load()
 
@@ -130,7 +139,7 @@ async def lifespan(app: FastAPI):
                     loop.run_in_executor(None, lambda: generate_sensor_history(hours=72)),
                     timeout=30.0
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("History generation timed out — skipping seeding, using saved model if available.")
                 df = None
 
@@ -164,11 +173,15 @@ async def lifespan(app: FastAPI):
     # 3. Seed initial state from synthetic data
     try:
         from data.synthetic.generator import (
-            generate_current_sensor_reading, generate_shift_log,
-            ZONES, EQUIPMENT_CATALOG
+            EQUIPMENT_CATALOG,
+            ZONES,
+            generate_current_sensor_reading,
+            generate_shift_log,
         )
         from rule_engine.state_aggregator import (
-            update_sensor, update_equipment, update_shift
+            update_equipment,
+            update_sensor,
+            update_shift,
         )
         # Seed sensors
         for zone in ZONES:
@@ -248,14 +261,14 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 
 # ─── Routers ─────────────────────────────────────────────────
-from api.sensors   import router as sensors_router
+from api.alerts import router as alerts_router
+from api.auth import router as auth_router
 from api.equipment import router as equipment_router
-from api.permits   import router as permits_router
-from api.alerts    import router as alerts_router
-from api.risk      import router as risk_router
-from api.reports   import router as reports_router
-from api.shifts    import router as shifts_router
-from api.auth      import router as auth_router
+from api.permits import router as permits_router
+from api.reports import router as reports_router
+from api.risk import router as risk_router
+from api.sensors import router as sensors_router
+from api.shifts import router as shifts_router
 from websocket.ws_handler import router as ws_router
 
 app.include_router(sensors_router)
@@ -287,8 +300,9 @@ async def ready():
 
     # Check PostgreSQL
     try:
-        from database import AsyncSessionLocal
         from sqlalchemy import text
+
+        from database import AsyncSessionLocal
         async with AsyncSessionLocal() as session:
             await session.execute(text("SELECT 1"))
         checks["postgres"] = "ok"

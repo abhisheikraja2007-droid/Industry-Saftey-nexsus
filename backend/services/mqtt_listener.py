@@ -3,12 +3,12 @@ MQTT Listener — subscribes to all safety/# topics and
 feeds data into the correlation engine.
 """
 from __future__ import annotations
+
 import asyncio
 import json
 import logging
 import os
 import threading
-from typing import Optional
 
 import paho.mqtt.client as mqtt
 

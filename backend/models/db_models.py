@@ -2,12 +2,9 @@
 SQLAlchemy ORM models for all Industrial Safety AI tables.
 """
 import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Optional
-from sqlalchemy import (
-    Boolean, Column, DateTime, Float, Integer, String, Text, ARRAY
-)
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+
+from sqlalchemy import ARRAY, Boolean, Column, DateTime, Float, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 
 from database import Base

@@ -1,13 +1,13 @@
 """Alerts API routes"""
-from datetime import datetime
-from typing import List, Optional
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api", tags=["alerts"])
 
 # In-memory alert store
-_alerts: List[dict] = []
+_alerts: list[dict] = []
 
 
 async def add_alert(alert: dict) -> dict:
@@ -35,8 +35,8 @@ async def load_alerts_from_db():
 
 @router.get("/alerts")
 async def list_alerts(
-    severity:     Optional[str] = Query(None),
-    acknowledged: Optional[bool] = Query(None),
+    severity:     str | None = Query(None),
+    acknowledged: bool | None = Query(None),
     limit:        int = Query(50, ge=1, le=200),
 ):
     results = _alerts
@@ -47,14 +47,16 @@ async def list_alerts(
     return {"alerts": results[:limit], "total": len(results)}
 
 
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Depends, Query
+
 from utils.auth import get_current_user, require_role
+
 
 @router.patch("/alerts/{alert_id}/acknowledge")
 async def acknowledge_alert(alert_id: str, current_user: dict = Depends(get_current_user)):
+
     from database import update_alert_ack_db
-    from datetime import datetime, timezone
-    ack_time = datetime.now(timezone.utc)
+    ack_time = datetime.now(UTC)
     acknowledged_by = current_user.get("username", "unknown")
     
     success = await update_alert_ack_db(alert_id, acknowledged_by, ack_time)
@@ -73,9 +75,9 @@ async def acknowledge_alert(alert_id: str, current_user: dict = Depends(get_curr
 
 @router.delete("/alerts/{alert_id}")
 async def resolve_alert(alert_id: str, current_user: dict = Depends(require_role(["admin", "supervisor"]))):
+
     from database import update_alert_resolve_db
-    from datetime import datetime, timezone
-    res_time = datetime.now(timezone.utc)
+    res_time = datetime.now(UTC)
     
     success = await update_alert_resolve_db(alert_id, res_time)
     
@@ -92,7 +94,7 @@ async def resolve_alert(alert_id: str, current_user: dict = Depends(require_role
 
 class AlertFeedbackRequest(BaseModel):
     false_positive: bool = True
-    feedback_notes: Optional[str] = None
+    feedback_notes: str | None = None
 
 
 @router.patch("/alerts/{alert_id}/false-positive")

@@ -4,25 +4,35 @@ Receives events, updates state, runs rules + anomaly detection, scores risk,
 creates alerts, and triggers LLM reporting.
 """
 from __future__ import annotations
+
 import asyncio
 import logging
-import sys
 import os
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+import sys
+from datetime import UTC, datetime
+from typing import Any
 
 # Add parent directories to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from rule_engine.rules import get_triggered_rules, RuleResult
-from rule_engine.state_aggregator import (
-    update_sensor, update_equipment, update_permits,
-    update_shift, update_ppe, set_shift_change_flag,
-    build_state, get_all_zones_states
-)
 from ai_models.anomaly_detector import get_anomaly_detector
-from ai_models.risk_scorer import compute_risk_score, zone_risk_breakdown, score_to_level
 from ai_models.llm_engine import get_llm_engine
+from ai_models.risk_scorer import (
+    compute_risk_score,
+    score_to_level,
+    zone_risk_breakdown,
+)
+from rule_engine.rules import RuleResult, get_triggered_rules
+from rule_engine.state_aggregator import (
+    build_state,
+    get_all_zones_states,
+    set_shift_change_flag,
+    update_equipment,
+    update_permits,
+    update_ppe,
+    update_sensor,
+    update_shift,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +42,9 @@ class CorrelationEngine:
         self._current_risk_score = 0
         self._previous_risk_score = 0
         self._active_rule_codes: set = set()
-        self._anomaly_scores: Dict[str, float] = {}
-        self._anomaly_details: Dict[str, Dict[str, Any]] = {}
-        self._ml_alert_cooldown: Dict[str, float] = {}
+        self._anomaly_scores: dict[str, float] = {}
+        self._anomaly_details: dict[str, dict[str, Any]] = {}
+        self._ml_alert_cooldown: dict[str, float] = {}
         self._vision_score: float = 0.0
         self._db = None
         self._ws_manager = None
@@ -45,7 +55,7 @@ class CorrelationEngine:
 
     # ─── Event Handlers ──────────────────────────────────────
 
-    async def on_sensor_reading(self, data: Dict[str, Any]) -> None:
+    async def on_sensor_reading(self, data: dict[str, Any]) -> None:
         """Process incoming sensor reading."""
         zone        = data.get("zone", "unknown")
         sensor_type = data.get("sensor_type", "")
@@ -84,12 +94,12 @@ class CorrelationEngine:
                     "sensor_type": sensor_type,
                     "value":       value,
                     "unit":        data.get("unit", ""),
-                    "timestamp":   datetime.now(timezone.utc).isoformat(),
+                    "timestamp":   datetime.now(UTC).isoformat(),
                 },
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": datetime.now(UTC).isoformat(),
             })
 
-    async def on_equipment_update(self, data: Dict[str, Any]) -> None:
+    async def on_equipment_update(self, data: dict[str, Any]) -> None:
         """Process equipment status update."""
         equipment_id = data.get("equipment_id", "")
         update_equipment(equipment_id, data)
@@ -114,10 +124,10 @@ class CorrelationEngine:
             await self._ws_manager.broadcast({
                 "type":    "equipment_update",
                 "payload": data,
-                "ts":      datetime.now(timezone.utc).isoformat(),
+                "ts":      datetime.now(UTC).isoformat(),
             })
 
-    async def on_permit_update(self, permits: List[Dict[str, Any]]) -> None:
+    async def on_permit_update(self, permits: list[dict[str, Any]]) -> None:
         """Process work permit update."""
         update_permits(permits)
         # Re-evaluate all zones
@@ -127,10 +137,10 @@ class CorrelationEngine:
             await self._ws_manager.broadcast({
                 "type":    "permit_update",
                 "payload": permits,
-                "ts":      datetime.now(timezone.utc).isoformat(),
+                "ts":      datetime.now(UTC).isoformat(),
             })
 
-    async def on_shift_change(self, data: Dict[str, Any]) -> None:
+    async def on_shift_change(self, data: dict[str, Any]) -> None:
         """Process shift change event."""
         update_shift(data)
         
@@ -141,7 +151,7 @@ class CorrelationEngine:
             
         asyncio.create_task(reset_flag())
 
-    async def on_ppe_detection(self, data: Dict[str, Any]) -> None:
+    async def on_ppe_detection(self, data: dict[str, Any]) -> None:
         """Process PPE detection result."""
         zone   = data.get("zone", "unknown")
         status = data.get("ppe_status", "unknown")
@@ -166,8 +176,9 @@ class CorrelationEngine:
         detector = get_anomaly_detector()
         try:
             if hasattr(detector, "predict_window") and detector.trained:
-                from services.feature_buffer import get_feature_buffer
                 import time
+
+                from services.feature_buffer import get_feature_buffer
                 buf = get_feature_buffer()
                 window, meta = await buf.get_window_array(zone)
                 res = await asyncio.to_thread(detector.predict_window, window)
@@ -259,9 +270,9 @@ class CorrelationEngine:
                             "ttf_minutes":    self._anomaly_details.get(zone, {}).get("ttf_minutes"),
                             "limiting_gas":   self._anomaly_details.get(zone, {}).get("limiting_gas"),
                             "top_interaction": self._anomaly_details.get(zone, {}).get("top_interaction"),
-                            "timestamp":      datetime.now(timezone.utc).isoformat(),
+                            "timestamp":      datetime.now(UTC).isoformat(),
                         },
-                        "ts": datetime.now(timezone.utc).isoformat(),
+                        "ts": datetime.now(UTC).isoformat(),
                     })
 
                 # Create alert for newly triggered rules
@@ -304,7 +315,7 @@ class CorrelationEngine:
             "message":       rule.message,
             "zone":          zone,
             "source_events": [],
-            "created_at":    datetime.now(timezone.utc).isoformat(),
+            "created_at":    datetime.now(UTC).isoformat(),
         }
         from api.alerts import add_alert
         await add_alert(alert_data)
@@ -312,13 +323,13 @@ class CorrelationEngine:
             await self._ws_manager.broadcast({
                 "type":    "alert",
                 "payload": alert_data,
-                "ts":      datetime.now(timezone.utc).isoformat(),
+                "ts":      datetime.now(UTC).isoformat(),
             })
         logger.warning(f"ALERT [{rule.severity}] {rule.rule_code}: {rule.message}")
 
     async def _generate_incident_report(
         self, zone: str, risk_score: int, risk_level: str,
-        triggered_rules: List[RuleResult]
+        triggered_rules: list[RuleResult]
     ) -> None:
         """Generate LLM incident report and broadcast."""
         try:
@@ -338,7 +349,7 @@ class CorrelationEngine:
                 anomaly_score   = self._anomaly_scores.get(zone, 0),
                 permits         = permits,
                 equipment       = equipment,
-                timestamp       = datetime.now(timezone.utc).isoformat(),
+                timestamp       = datetime.now(UTC).isoformat(),
             )
 
             from api.reports import add_report
@@ -348,7 +359,7 @@ class CorrelationEngine:
                 await self._ws_manager.broadcast({
                     "type":    "report_ready",
                     "payload": added_report,
-                    "ts":      datetime.now(timezone.utc).isoformat(),
+                    "ts":      datetime.now(UTC).isoformat(),
                 })
             logger.info(f"Incident report generated for {zone} (score={risk_score})")
         except Exception as e:

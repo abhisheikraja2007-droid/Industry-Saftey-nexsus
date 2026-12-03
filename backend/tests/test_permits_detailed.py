@@ -1,14 +1,16 @@
-import pytest
 import os
 import sys
+from datetime import UTC, datetime
+
 import httpx
-from datetime import datetime, timezone
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from sqlalchemy import select
+
 from database import AsyncSessionLocal
 from models.db_models import WorkPermit
-from sqlalchemy import select
 
 BASE_URL = "http://localhost:8000"
 
@@ -30,7 +32,7 @@ async def test_permit_creation_and_persistence():
             "zone": "Zone-D",
             "issued_by": "Ahmed Al-Rashid",
             "worker_names": ["Worker-902", "Worker-113"],
-            "expires_at": datetime.now(timezone.utc).isoformat(),
+            "expires_at": datetime.now(UTC).isoformat(),
             "notes": "Routine hot work maintenance"
         }
         headers = {"Authorization": f"Bearer {token}"}
@@ -71,7 +73,7 @@ async def test_permit_validation_failures():
             "permit_type": "hot_work",
             "location": "Zone-D Sub-station",
             "issued_by": "Ahmed Al-Rashid",
-            "expires_at": datetime.now(timezone.utc).isoformat()
+            "expires_at": datetime.now(UTC).isoformat()
         }
         res = await client.post(
             f"{BASE_URL}/api/permits",
@@ -89,7 +91,7 @@ async def test_permit_auth_failures():
             "zone": "Zone-D",
             "issued_by": "Ahmed Al-Rashid",
             "worker_names": ["Worker-902"],
-            "expires_at": datetime.now(timezone.utc).isoformat()
+            "expires_at": datetime.now(UTC).isoformat()
         }
         # No Authorization header
         res = await client.post(

@@ -1,9 +1,10 @@
 """Equipment API routes"""
+
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional
-from services.correlation_engine import get_correlation_engine
 from rule_engine.state_aggregator import _latest
+
+from services.correlation_engine import get_correlation_engine
 
 router = APIRouter(prefix="/api", tags=["equipment"])
 
@@ -14,9 +15,9 @@ class EquipmentIn(BaseModel):
     equipment_type: str
     zone:           str
     status:         str
-    temperature:    Optional[float] = None
-    vibration:      Optional[float] = None
-    rpm:            Optional[float] = None
+    temperature:    float | None = None
+    vibration:      float | None = None
+    rpm:            float | None = None
 
 
 @router.post("/equipment-status")

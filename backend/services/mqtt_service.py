@@ -1,6 +1,8 @@
-import os
-import paho.mqtt.client as mqtt
 import json
+import os
+
+import paho.mqtt.client as mqtt
+
 from ..models import database, models
 
 MQTT_BROKER = os.getenv("MQTT_BROKER", "localhost")

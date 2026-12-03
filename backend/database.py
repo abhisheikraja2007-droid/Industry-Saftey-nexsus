@@ -2,7 +2,8 @@
 Async SQLAlchemy database engine and session factory.
 """
 import os
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 DATABASE_URL = os.getenv(
@@ -48,7 +49,8 @@ async def init_db():
         await conn.run_sync(Base.metadata.create_all)
 
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 
 def parse_iso_datetime(dt_str):
     if not dt_str:
@@ -65,8 +67,9 @@ def parse_iso_datetime(dt_str):
 
 async def save_alert_db(a: dict) -> str:
     """Save an alert dict to DB and return the string ID."""
-    from models.db_models import Alert
     import json
+
+    from models.db_models import Alert
     
     # Ensure source_events is a list
     source_events = a.get("source_events", [])
@@ -79,7 +82,7 @@ async def save_alert_db(a: dict) -> str:
     # Parse times
     acknowledged_at = parse_iso_datetime(a.get("acknowledged_at"))
     resolved_at = parse_iso_datetime(a.get("resolved_at"))
-    created_at = parse_iso_datetime(a.get("created_at")) or datetime.now(timezone.utc)
+    created_at = parse_iso_datetime(a.get("created_at")) or datetime.now(UTC)
     
     async with AsyncSessionLocal() as session:
         db_alert = Alert(
@@ -103,9 +106,11 @@ async def save_alert_db(a: dict) -> str:
 
 
 async def update_alert_ack_db(alert_id: str, acknowledged_by: str, acknowledged_at: datetime) -> bool:
-    from models.db_models import Alert
-    from sqlalchemy import select
     import uuid
+
+    from sqlalchemy import select
+
+    from models.db_models import Alert
     
     try:
         uuid_id = uuid.UUID(alert_id)
@@ -125,9 +130,11 @@ async def update_alert_ack_db(alert_id: str, acknowledged_by: str, acknowledged_
 
 
 async def update_alert_resolve_db(alert_id: str, resolved_at: datetime) -> bool:
-    from models.db_models import Alert
-    from sqlalchemy import select
     import uuid
+
+    from sqlalchemy import select
+
+    from models.db_models import Alert
     
     try:
         uuid_id = uuid.UUID(alert_id)
@@ -147,8 +154,9 @@ async def update_alert_resolve_db(alert_id: str, resolved_at: datetime) -> bool:
 
 async def save_report_db(r: dict) -> str:
     """Save an incident report dict to DB and return the string ID."""
-    from models.db_models import IncidentReport
     import json
+
+    from models.db_models import IncidentReport
     
     events_involved = r.get("events_involved", [])
     if isinstance(events_involved, str):
@@ -161,7 +169,7 @@ async def save_report_db(r: dict) -> str:
     if not isinstance(recommended_actions, list):
         recommended_actions = [recommended_actions]
         
-    created_at = parse_iso_datetime(r.get("created_at")) or datetime.now(timezone.utc)
+    created_at = parse_iso_datetime(r.get("created_at")) or datetime.now(UTC)
     
     async with AsyncSessionLocal() as session:
         db_report = IncidentReport(
@@ -194,7 +202,7 @@ async def save_sensor_reading_db(s: dict) -> None:
     if sensor_type == "temp" and val < -273.15:
         raise ValueError(f"Invalid temperature: {val}")
         
-    timestamp = parse_iso_datetime(s.get("timestamp")) or datetime.now(timezone.utc)
+    timestamp = parse_iso_datetime(s.get("timestamp")) or datetime.now(UTC)
     
     async with AsyncSessionLocal() as session:
         db_reading = SensorReading(
@@ -212,8 +220,9 @@ async def save_sensor_reading_db(s: dict) -> None:
 
 
 async def load_all_alerts_db() -> list:
+    from sqlalchemy import desc, select
+
     from models.db_models import Alert
-    from sqlalchemy import select, desc
     
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(Alert).order_by(desc(Alert.created_at)).limit(100))
@@ -239,8 +248,9 @@ async def load_all_alerts_db() -> list:
 
 
 async def load_all_reports_db() -> list:
+    from sqlalchemy import desc, select
+
     from models.db_models import IncidentReport
-    from sqlalchemy import select, desc
     
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(IncidentReport).order_by(desc(IncidentReport.created_at)).limit(100))
@@ -282,7 +292,7 @@ async def save_equipment_status_db(eq: dict) -> None:
 
 async def save_work_permit_db(p: dict) -> None:
     from models.db_models import WorkPermit
-    expires_at = parse_iso_datetime(p.get("expires_at")) or datetime.now(timezone.utc)
+    expires_at = parse_iso_datetime(p.get("expires_at")) or datetime.now(UTC)
     async with AsyncSessionLocal() as session:
         db_permit = WorkPermit(
             permit_id=p.get("permit_id"),
@@ -300,8 +310,9 @@ async def save_work_permit_db(p: dict) -> None:
 
 
 async def update_work_permit_status_db(permit_id: str, status: str, cancelled_at=None) -> bool:
-    from models.db_models import WorkPermit
     from sqlalchemy import select
+
+    from models.db_models import WorkPermit
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(WorkPermit).where(WorkPermit.permit_id == permit_id))
         db_permit = result.scalar_one_or_none()
@@ -316,7 +327,7 @@ async def update_work_permit_status_db(permit_id: str, status: str, cancelled_at
 
 async def save_shift_log_db(s: dict) -> None:
     from models.db_models import ShiftLog
-    start_time = parse_iso_datetime(s.get("start_time")) or datetime.now(timezone.utc)
+    start_time = parse_iso_datetime(s.get("start_time")) or datetime.now(UTC)
     end_time = parse_iso_datetime(s.get("end_time"))
     async with AsyncSessionLocal() as session:
         db_shift = ShiftLog(
@@ -334,7 +345,7 @@ async def save_shift_log_db(s: dict) -> None:
 
 async def save_ppe_detection_db(p: dict) -> None:
     from models.db_models import PPEDetection
-    timestamp = parse_iso_datetime(p.get("timestamp")) or datetime.now(timezone.utc)
+    timestamp = parse_iso_datetime(p.get("timestamp")) or datetime.now(UTC)
     async with AsyncSessionLocal() as session:
         db_ppe = PPEDetection(
             camera_id=p.get("camera_id", "unknown"),
@@ -367,8 +378,9 @@ async def save_system_snapshot_db(snap: dict) -> None:
 
 
 async def load_all_permits_db() -> list:
-    from models.db_models import WorkPermit
     from sqlalchemy import select
+
+    from models.db_models import WorkPermit
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(WorkPermit).where(WorkPermit.status == "active"))
         db_permits = result.scalars().all()

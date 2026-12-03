@@ -1,14 +1,21 @@
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Header
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import select
+
 from database import AsyncSessionLocal
 from models.user import User
-from sqlalchemy import select
 from utils.auth import (
-    hash_password, verify_password, create_access_token, create_refresh_token,
-    decode_token, blacklist_token, get_current_user, require_role
+    blacklist_token,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    get_current_user,
+    hash_password,
+    require_role,
+    verify_password,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -61,10 +68,10 @@ async def login(data: LoginRequest):
             )
         
         # Check lockout
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if user.locked_until:
             # SQLAlchemy DateTime timezone comparison
-            locked_until_tz = user.locked_until.replace(tzinfo=timezone.utc)
+            locked_until_tz = user.locked_until.replace(tzinfo=UTC)
             if now < locked_until_tz:
                 time_left = int((locked_until_tz - now).total_seconds())
                 raise HTTPException(
@@ -129,14 +136,14 @@ async def refresh(refresh_token: str = Header(...)):
             
             new_access = create_access_token(data={"sub": user.username, "role": user.role})
             return {"access_token": new_access, "token_type": "bearer"}
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token"
         )
 
 @router.post("/logout")
-async def logout(authorization: Optional[str] = Header(None)):
+async def logout(authorization: str | None = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

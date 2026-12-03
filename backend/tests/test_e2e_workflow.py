@@ -3,13 +3,12 @@ Comprehensive End-to-End Workflow Test
 Tests the full pipeline: Sensor → MQTT → Backend → DB → WebSocket → Alerts → Reports → Recovery
 """
 
-import asyncio
 import json
 import subprocess
 import sys
-import time
-import urllib.request
 import urllib.error
+import urllib.request
+
 import pytest
 
 BASE_URL = "http://localhost:8000"

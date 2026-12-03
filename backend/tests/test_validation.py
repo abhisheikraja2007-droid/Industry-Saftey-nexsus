@@ -3,9 +3,10 @@ Unit tests for input validation rules (sensor, permit, shift).
 Verifies boundary conditions, mandatory field checks, and sanitization.
 """
 
-import pytest
-import sys
 import os
+import sys
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
